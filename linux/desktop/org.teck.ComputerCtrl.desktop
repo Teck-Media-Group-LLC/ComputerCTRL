@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ComputerCtrl
+Comment=Desktop control and screen access for your local agents
+Exec=computerctrl-tray
+Icon=computer-symbolic
+Terminal=false
+Categories=Utility;Accessibility;
+StartupNotify=false

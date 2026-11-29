@@ -1,0 +1,7 @@
+FROM localhost/computerctrl-sandbox-vnc
+RUN dnf install -y --setopt=install_weak_deps=False \
+      xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings \
+      Thunar xfce4-terminal xfce4-appfinder \
+      dbus-x11 firefox dejavu-sans-fonts \
+    && dnf clean all
+ENV DISPLAY=:99

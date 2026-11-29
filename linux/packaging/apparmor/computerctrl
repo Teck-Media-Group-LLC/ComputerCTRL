@@ -1,0 +1,13 @@
+# AppArmor profile for the ComputerCTRL bundle launcher.
+# Ubuntu 23.10+ restricts unprivileged user namespaces to programs whose
+# profile grants `userns`. The bundle's AppRun creates a user/mount namespace
+# to expose its bundled runtime; it is otherwise unconfined (like Chrome's and
+# VS Code's profiles). Installed to /etc/apparmor.d only where supported.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile computerctrl /opt/computerctrl/AppDir/AppRun flags=(unconfined) {
+  userns,
+
+  include if exists <local/computerctrl>
+}

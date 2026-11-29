@@ -1,0 +1,30 @@
+# scan / screenshot artifacts
+*.png
+*_raw.png
+*_x2.png
+computerctrl_marks.json
+computerctrl_prev.json
+
+# python
+__pycache__/
+*.pyc
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+
+# local state / tools
+.coverage
+.pytest_cache/
+.ruff_cache/
+
+# macOS app build, staging, and backup output
+mac/mac-app/.build/
+*.app/
+*.app.previous*/
+*.app.staging.*/
+linux/.gcroots/
+.env
+.env.*

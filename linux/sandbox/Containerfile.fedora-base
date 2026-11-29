@@ -1,0 +1,6 @@
+FROM registry.fedoraproject.org/fedora:44
+RUN dnf install -y --setopt=install_weak_deps=False \
+      xorg-x11-server-Xvfb xdotool ImageMagick python3 openbox xterm \
+    && dnf clean all
+ENV DISPLAY=:99
+CMD ["/bin/bash"]

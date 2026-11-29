@@ -1,0 +1,4 @@
+FROM localhost/computerctrl-sandbox-base
+RUN dnf install -y --setopt=install_weak_deps=False \
+      x11vnc novnc python3-websockify xcalc \
+    && dnf clean all

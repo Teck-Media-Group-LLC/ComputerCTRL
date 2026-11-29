@@ -1,0 +1,19 @@
+#!@bash@
+set -euo pipefail
+# AppRun execs the entrypoint; a script's argv0 is then its interpreter path.
+# AppImage's ARGV0 preserves the user's symlink name. Installed wrappers always
+# pass an explicit command so they do not depend on runtime argv0 preservation.
+command_dir='@command_dir@'
+invoked=${ARGV0:-$0}
+name=${invoked##*/}
+case "$name" in
+  computerctrl|computerctrl-mcp|computerctrl-wayland|computerctrl-tray|computerctrl-hud|computerctrl-worker|computerctrl-python) ;;
+  *)
+    name=computerctrl
+    case "${1:-}" in
+      computerctrl|computerctrl-mcp|computerctrl-wayland|computerctrl-tray|computerctrl-hud|computerctrl-worker|computerctrl-python)
+        name=$1; shift ;;
+    esac ;;
+esac
+unset ARGV0
+exec "$command_dir/$name" "$@"
