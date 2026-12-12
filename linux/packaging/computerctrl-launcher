@@ -7,11 +7,11 @@ command_dir='@command_dir@'
 invoked=${ARGV0:-$0}
 name=${invoked##*/}
 case "$name" in
-  computerctrl|computerctrl-mcp|computerctrl-wayland|computerctrl-tray|computerctrl-hud|computerctrl-worker|computerctrl-python) ;;
+  computerctrl|computerctrl-mcp|computerctrl-wayland|computerctrl-tray|computerctrl-app|computerctrl-hud|computerctrl-worker|computerctrl-python) ;;
   *)
     name=computerctrl
     case "${1:-}" in
-      computerctrl|computerctrl-mcp|computerctrl-wayland|computerctrl-tray|computerctrl-hud|computerctrl-worker|computerctrl-python)
+      computerctrl|computerctrl-mcp|computerctrl-wayland|computerctrl-tray|computerctrl-app|computerctrl-hud|computerctrl-worker|computerctrl-python)
         name=$1; shift ;;
     esac ;;
 esac

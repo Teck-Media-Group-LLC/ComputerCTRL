@@ -6,7 +6,6 @@ Only this window's synthetic input is recorded. Close it to end the fixture.
 import json
 import os
 from pathlib import Path
-import sys
 import time
 import argparse
 import gi

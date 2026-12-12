@@ -8,7 +8,6 @@ Type=simple
 ExecStart=/usr/bin/computerctrl-wayland daemon
 Environment=COMPUTERCTRL_APP_ID=org.teck.ComputerCtrl
 Environment=COMPUTERCTRL_BACKEND=wayland
-Environment=COMPUTERCTRL_HUD=0
 UMask=0077
 # Denial or revocation must not trigger a loop of new consent prompts.
 Restart=no

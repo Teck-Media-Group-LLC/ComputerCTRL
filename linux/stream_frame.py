@@ -216,11 +216,22 @@ class StreamFrameBuffer:
     def age_ms(self) -> int | None:
         return self.meta().get('ageMs')
 
-    def save_png(self, path: str, *, mask_hud: bool = True, center=None, crop_size=None) -> dict[str, Any]:
+    def save_png(
+        self,
+        path: str,
+        *,
+        mask_hud: bool = True,
+        center=None,
+        crop_size=None,
+        image_format: str = 'png',
+        max_width: int | None = None,
+    ) -> dict[str, Any]:
         """Write latest frame to path. Returns meta + ok flag.
 
-        When mask_hud is true (default), paints out the ComputerCTRL HUD rect
+        When mask_hud is true (default), paints out the ComputerCtrl HUD rect
         published in hud.json so the agent does not OCR/see the kill banner.
+        Supports optional JPEG encoding and max_width downscaling to cut payload
+        size and token cost while preserving screenSize / coordinateScale.
         """
         if self._running and not self.request_fresh():
             return {'ok': False, 'error': 'fresh_frame_timeout', 'frame': self.meta()}
@@ -254,8 +265,29 @@ class StreamFrameBuffer:
                 right, bottom = min(w,x+(cw+1)//2), min(h,y+(ch+1)//2)
                 region = [left,top,right-left,bottom-top]
                 picture = picture.crop((left,top,right,bottom))
+            coord_scale = 1.0
+            if max_width is not None:
+                mw = int(max_width)
+                if not (320 <= mw <= 4096):
+                    raise ValueError('max_width must be between 320 and 4096')
+                if picture.width > mw:
+                    ratio = mw / float(picture.width)
+                    new_h = max(1, int(round(picture.height * ratio)))
+                    coord_scale = round(picture.width / float(mw), 6)
+                    picture = picture.resize((mw, new_h), Image.Resampling.BILINEAR)
+            fmt_norm = (image_format or 'png').strip().lower()
+            if fmt_norm in ('jpg', 'jpeg'):
+                pil_fmt = 'JPEG'
+                mime = 'image/jpeg'
+                save_kwargs = {'quality': 82, 'optimize': False}
+            elif fmt_norm == 'png':
+                pil_fmt = 'PNG'
+                mime = 'image/png'
+                save_kwargs = {'compress_level': 1}
+            else:
+                raise ValueError('Unsupported frame format (expected png or jpeg)')
             encoded = io.BytesIO()
-            picture.save(encoded, format='PNG', compress_level=1)
+            picture.save(encoded, format=pil_fmt, **save_kwargs)
             data = encoded.getvalue()
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             try:
@@ -270,6 +302,8 @@ class StreamFrameBuffer:
                 'width': picture.width,
                 'height': picture.height,
                 'screenSize': [w,h],
+                'coordinateScale': coord_scale,
+                'mimeType': mime,
                 'region': region,
                 'ageMs': age_ms,
                 'contentAgeMs': int((time.monotonic()-content_ts)*1000) if content_ts else None,
@@ -344,9 +378,9 @@ class StreamFrameBuffer:
                     if not ok:
                         raise RuntimeError('Could not map the captured frame')
                     try:
-                        image = Image.frombytes('RGB', (info.width,info.height),
-                                                bytes(mapped.data)[info.offset[0]:],
-                                                'raw', raw_mode, info.stride[0], 1)
+                        view = memoryview(mapped.data)[info.offset[0]:]
+                        image = Image.frombytes('RGB', (info.width, info.height),
+                                                view, 'raw', raw_mode, info.stride[0], 1)
                         data = image.tobytes()
                     finally:
                         buffer.unmap(mapped)

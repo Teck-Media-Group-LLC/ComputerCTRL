@@ -1,9 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=ComputerCtrl
-Comment=Desktop control and screen access for your local agents
-Exec=computerctrl-tray
-Icon=computer-symbolic
+Comment=Manage desktop control settings, permissions, and screen access for local AI agents
+Exec=computerctrl-app
+Icon=computerctrl
 Terminal=false
-Categories=Utility;Accessibility;
-StartupNotify=false
+Categories=Utility;Accessibility;Settings;
+StartupNotify=true
+StartupWMClass=org.teck.ComputerCtrl

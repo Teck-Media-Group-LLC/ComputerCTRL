@@ -202,7 +202,6 @@ def start_x11_grab(on_kill: Callable[[], None] | None = None) -> threading.Threa
 def start_portal_global_shortcut(on_kill: Callable[[], None] | None = None, readiness=None) -> threading.Thread | None:
     """Bind Ctrl+Shift+Alt+C via xdg-desktop-portal GlobalShortcuts."""
     try:
-        import gi
         from gi.repository import Gio, GLib
     except Exception:
         return None

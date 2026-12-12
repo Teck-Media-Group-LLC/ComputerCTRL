@@ -5,7 +5,8 @@
   inputs.appimage.inputs.nixpkgs.follows = "nixpkgs";
   outputs = { self, nixpkgs, appimage }: let
     system = "x86_64-linux";
-    pkgs = import nixpkgs { inherit system; config.allowUnfreePredicate = pkg: (pkg.pname or "") == "computerctrl"; };
+    version = nixpkgs.lib.strings.trim (builtins.readFile ./VERSION);
+    pkgs = import nixpkgs { inherit system; };
     app = import ./default.nix { inherit pkgs; };
   in {
     devShells.${system}.wlroots-test = pkgs.mkShell {
@@ -25,7 +26,7 @@
     # same license inventory shipped in the other formats before recompression.
     appimage = appimage.lib.${system}.mkAppImage {
       program = "${app}/bin/computerctrl-launcher";
-      name = "computerctrl-0.6.1-x86_64.AppImage";
+      name = "computerctrl-${version}-x86_64.AppImage";
     };
     };
     licenseMetadata = import ./packaging/license-metadata.nix {

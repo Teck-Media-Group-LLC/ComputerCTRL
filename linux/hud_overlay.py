@@ -159,7 +159,7 @@ def publish_geom(x: int, y: int, w: int, h: int) -> None:
     ensure_dir(runtime_dir())
     payload = {
         'x': int(x), 'y': int(y), 'w': int(w), 'h': int(h),
-        'title': 'ComputerCTRL HUD',
+        'title': 'ComputerCtrl HUD',
         'excludeFromCapture': True,
         'updatedAt': int(time.time() * 1000),
     }
@@ -193,7 +193,7 @@ def run_linux_hud() -> int:
         clear_kill()
 
     root = tk.Tk()
-    root.title('ComputerCTRL HUD · computerctrl · computer-use')
+    root.title('ComputerCtrl HUD · computerctrl · computer-use')
     root.overrideredirect(True)
     try:
         root.attributes('-topmost', True)
@@ -213,7 +213,7 @@ def run_linux_hud() -> int:
     fnt_b = tkfont.Font(family='Cantarell', size=10, weight='bold')
     lbl = tk.Label(
         frm,
-        text=f'ComputerCTRL active · press {chord} to stop',
+        text=f'ComputerCtrl active · press {chord} to stop',
         bg=bg, fg=fg, font=fnt, padx=10, pady=6,
     )
     lbl.pack(side='left')
@@ -306,7 +306,7 @@ def run_linux_hud() -> int:
             sys.stderr.write(f'hud hotkey: {chord_label()} via [{backends}]\n')
             if not hot.get('backends'):
                 lbl.config(
-                    text=f'ComputerCTRL · press {chord} '
+                    text=f'ComputerCtrl · press {chord} '
                     f'(global grab unavailable — run: python3 hud_overlay.py kill)'
                 )
         except Exception as e:

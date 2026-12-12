@@ -437,7 +437,7 @@ class WlrootsRemote(Remote):
         for offset in range(0, len(symbols), 200):
             self._guard()
             self.client.upload_keymap(symbols[offset:offset+200])
-            for char, symbol in zip(text[offset:offset+200], symbols[offset:offset+200]):
+            for char, symbol in zip(text[offset:offset+200], symbols[offset:offset+200], strict=True):
                 self._chord([symbol], self.keysym)
                 sleep_s(key_delay_s(char))
         self._keysym_ok = True

@@ -1,5 +1,4 @@
 """Bounded visual input readback: OCR changed regions, never resend input."""
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -28,7 +27,7 @@ def changed_regions(before, after, tile=32, limit=6):
                 for dy in (-1,0,1):
                     neighbor=(x+dx,y+dy)
                     if neighbor in changed:changed.remove(neighbor);pending.append(neighbor)
-        xs,ys=zip(*component)
+        xs,ys=zip(*component, strict=True)
         box=(max(0,min(xs)*tile-24),max(0,min(ys)*tile-16),
              min(width,(max(xs)+1)*tile+24),min(height,(max(ys)+1)*tile+16))
         regions.append((len(component),box))

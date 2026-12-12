@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Owned GTK fixtures; all actions driven through the installed adapter."""
-import os,subprocess,time,json
+import os,subprocess,time
 from pathlib import Path
 root=Path.home()/'.local/state/computerctrl'/('stress-'+time.strftime('%Y%m%d-%H%M%S'))
 root.mkdir(parents=True,mode=0o700)

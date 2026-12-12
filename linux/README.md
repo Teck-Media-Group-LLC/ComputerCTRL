@@ -71,8 +71,12 @@ sudo ./install.sh --system
 
 Local installs use `~/.local`; ensure `~/.local/bin` is on PATH. Deb/rpm/tar
 installs use an extracted AppDir and need no FUSE. User service units are
-installed but never enabled automatically. Start `computerctrl-tray`, or
-explicitly run `systemctl --user start computerctrl-tray.service`.
+installed without automatically enabling `computerctrl-wayland.service` (which
+requests screen/input consent). `linux/tools/install-nixos-user.sh` enables the
+passive `computerctrl-tray.service` by default; pass `--no-enable` to skip that.
+Open `computerctrl-app` for the desktop settings and permissions manager, start
+`computerctrl-tray`, or explicitly run
+`systemctl --user start computerctrl-tray.service`.
 `computerctrl-wayland daemon` starts a portal session and may request consent.
 
 ## Compatibility
@@ -142,7 +146,9 @@ Source builds generate Python bindings from the pinned `wlr-protocols` XMLs
 with the `wlroots` extra also needs these generated `computerctrl_protocols`
 bindings on PYTHONPATH; the Nix package supplies them automatically.
 
-Offline and isolated integration checks (run from the repository root):
+Offline and isolated integration checks (run from the repository root; on
+default NixOS add `--extra-experimental-features 'nix-command flakes'` if flakes
+are not enabled in `nix.conf`):
 
 ```sh
 python3 linux/tools/selftest_wlroots.py
@@ -166,7 +172,8 @@ behavior still require validation on those compositors.
 | `computerctrl` | Desktop observation/actions; start with `--help` |
 | `computerctrl-mcp` | MCP server over standard input/output |
 | `computerctrl-wayland` | Portal helper; `daemon` starts a session |
-| `computerctrl-tray` | Tray menu and session controls |
+| `computerctrl-tray` | Tray menu and quick session controls |
+| `computerctrl-app` | Desktop Control Center for permissions, app allowlist, settings, MCP setup, and logs |
 | `computerctrl-hud` | On-screen control indicator |
 | `computerctrl-worker` | Persistent worker used by the adapter |
 | `computerctrl-python` | Bundled Python interpreter for helpers |
@@ -206,7 +213,7 @@ needed; authorization and agent ownership are separate steps.
 
 No anti-cheat evasion or game botting. Do not automate accounts, systems, or
 communications without their owner's permission. Respect service terms and
-privacy. Commercial use requires a separate written license.
+privacy.
 
 ## Uninstall
 
@@ -227,7 +234,6 @@ remove it yourself if no longer needed. Revoke portal grants in desktop settings
 
 ## License
 
-Free for individuals' personal, non-commercial use. Any use by or for a business,
-or for commercial advantage, requires a separate written license from Teck Media
-Group LLC. Redistribution is restricted; third-party license rights remain intact.
-Read LICENSE, THIRD_PARTY_NOTICES.md, and licenses.json included in the package.
+Licensed under the [Apache License 2.0](LICENSE). Third-party license rights
+remain intact; see `THIRD_PARTY_NOTICES.md` and `licenses.json` included in
+binary packages.

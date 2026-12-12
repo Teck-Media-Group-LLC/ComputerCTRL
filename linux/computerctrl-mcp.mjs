@@ -24,9 +24,18 @@ import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 
-const SERVER_VERSION = "0.6.1";
-const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
+function readVersion() {
+  for (const candidate of [join(MODULE_DIR, "VERSION"), join(MODULE_DIR, "..", "VERSION")]) {
+    try {
+      const value = readFileSync(candidate, "utf8").trim();
+      if (value) return value;
+    } catch { /* fall through */ }
+  }
+  return "0.6.1";
+}
+const SERVER_VERSION = readVersion();
+const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_AUTH_TIMEOUT_MS = 90_000;
 const DEFAULT_MAX_BUFFER_BYTES = 1_048_576;
@@ -125,13 +134,15 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: "computer_frame",
-    description: "Grab the latest live PipeWire frame from the authorized Wayland session (no portal screenshot). Returns ageMs/size metadata; optional PNG. Requires computer_authorize_input first. Prefer this for game/motion loops.",
+    description: "Grab the latest live PipeWire frame from the authorized Wayland session (no portal screenshot). Returns ageMs/size metadata and optional image. Supports format='jpeg' and maxWidth to cut image payload size and token cost while preserving screenSize/coordinateScale. Requires computer_authorize_input first.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
-        includeImage: { type: "boolean", description: "Return PNG image content; defaults to true." },
+        includeImage: { type: "boolean", description: "Return image content; defaults to true." },
         metaOnly: { type: "boolean", description: "Only return frame buffer metadata (ageMs, size); defaults to false." },
+        format: { type: "string", enum: ["png", "jpeg"], description: "Image encoding; jpeg is ~4x smaller for fast observation loops (default png)." },
+        maxWidth: { type: "integer", minimum: 320, maximum: 4096, description: "Optional max image width in pixels; coordinateScale maps image pixels back to screenSize." },
       },
     },
     annotations: READ_ANNOTATIONS,
@@ -644,6 +655,30 @@ export class ComputerCtrlAdapter {
     this.workerEpoch = 0;
     this.inputReadyOverride = options.inputReadyOverride === true;
     this.lockHelper = join(MODULE_DIR, "session_lock.py");
+    this._depCache = null;
+  }
+
+  _resolveDependencies(backend) {
+    const key = `${backend}|${this.python}|${this.env.PATH || ""}`;
+    if (this._depCache && this._depCache.key === key) {
+      return this._depCache.value;
+    }
+    const value = backend === "wayland"
+      ? {
+          python: executableOnPath(this.python, this.env),
+          tesseract: executableOnPath("tesseract", this.env),
+          convert: executableOnPath("convert", this.env),
+          wlCopy: executableOnPath("wl-copy", this.env),
+        }
+      : {
+          python: executableOnPath(this.python, this.env),
+          tesseract: executableOnPath("tesseract", this.env),
+          import: executableOnPath("import", this.env),
+          convert: executableOnPath("convert", this.env),
+          xdotool: executableOnPath("xdotool", this.env),
+        };
+    this._depCache = { key, value };
+    return value;
   }
 
   async sessionLock(action) {
@@ -841,20 +876,7 @@ export class ComputerCtrlAdapter {
     const backend = resolveBackend(this.env);
     const supported = this.platform === "linux";
     const scriptAvailable = existsSync(this.script);
-    const dependencies = backend === "wayland"
-      ? {
-          python: executableOnPath(this.python, this.env),
-          tesseract: executableOnPath("tesseract", this.env),
-          convert: executableOnPath("convert", this.env),
-          wlCopy: executableOnPath("wl-copy", this.env),
-        }
-      : {
-          python: executableOnPath(this.python, this.env),
-          tesseract: executableOnPath("tesseract", this.env),
-          import: executableOnPath("import", this.env),
-          convert: executableOnPath("convert", this.env),
-          xdotool: executableOnPath("xdotool", this.env),
-        };
+    const dependencies = this._resolveDependencies(backend);
     const observationReady = supported && scriptAvailable && dependencies.python &&
       dependencies.tesseract && dependencies.convert &&
       (backend === "wayland" || dependencies.import);
@@ -1058,14 +1080,14 @@ export class ComputerCtrlAdapter {
     };
   }
 
-  imageContent(path, includeImage) {
+  imageContent(path, includeImage, mimeType = "image/png") {
     if (!includeImage) return [];
-    if (!existsSync(path)) throw new AdapterError("CAPTURE_MISSING", "ComputerCTRL did not produce the expected PNG artifact.");
+    if (!existsSync(path)) throw new AdapterError("CAPTURE_MISSING", "ComputerCTRL did not produce the expected image artifact.");
     const size = statSync(path).size;
     if (size > this.maxImageBytes) {
       throw new AdapterError("IMAGE_LIMIT", "The captured image exceeds the configured MCP image limit.");
     }
-    return [{ type: "image", data: readFileSync(path).toString("base64"), mimeType: "image/png" }];
+    return [{ type: "image", data: readFileSync(path).toString("base64"), mimeType }];
   }
 
   async call(name, rawArguments = {}) {
@@ -1156,10 +1178,17 @@ export class ComputerCtrlAdapter {
         };
       }
       if (name === "computer_frame") {
-        rejectUnknown(args, ["includeImage", "metaOnly"]);
-        await this.requireObservation();
+        rejectUnknown(args, ["includeImage", "metaOnly", "format", "maxWidth"]);
+        const status = await this.status();
+        if (!status.supported) throw new AdapterError("UNSUPPORTED_PLATFORM", status.recovery);
+        if (!status.observation.ready) {
+          throw new AdapterError("OBSERVATION_UNAVAILABLE", "ComputerCTRL observation dependencies are incomplete; inspect computer_status.");
+        }
         // Emergency stop blocks input, not observation of an approved stream.
-        await this.requireCapture();
+        if (status.backend !== "wayland" ||
+            (!this.inputReadyOverride && !(status.input.detail?.inputSession || status.input.detail?.portalSession))) {
+          throw new AdapterError("CAPTURE_AUTHORIZATION_REQUIRED", "Start screen access before using the shared screen stream.");
+        }
         const metaOnly = booleanArg(args, "metaOnly", false);
         if (metaOnly) {
           const { stdout } = await this.run(["frame", "--meta"]);
@@ -1168,8 +1197,17 @@ export class ComputerCtrlAdapter {
             this.maxResultBytes,
           );
         }
-        const path = this.nextArtifact("frame");
-        const { stdout } = await this.run(["frame", path]);
+        const format = stringArg(args, "format", { optional: true, max: 10 }) || "png";
+        if (format !== "png" && format !== "jpeg") {
+          throw new AdapterError("INVALID_ARGUMENTS", "format must be png or jpeg.");
+        }
+        const maxWidth = numberArg(args, "maxWidth", { optional: true, integer: true, min: 320, max: 4096 });
+        const ext = format === "jpeg" ? "jpg" : "png";
+        const path = this.nextArtifact("frame").replace(/\.png$/, `.${ext}`);
+        const command = ["frame", path];
+        if (format !== "png") command.push("--format", format);
+        if (maxWidth != null) command.push("--max-width", String(maxWidth));
+        const { stdout } = await this.run(command);
         const detail = parseJsonOutput(stdout, "ComputerCTRL frame") || {};
         if (detail.ok === false) {
           throw new AdapterError(
@@ -1178,18 +1216,22 @@ export class ComputerCtrlAdapter {
           );
         }
         const includeImage = booleanArg(args, "includeImage", true);
+        const mimeType = detail.mimeType || (format === "jpeg" ? "image/jpeg" : "image/png");
         return {
           content: [
-            ...this.imageContent(path, includeImage),
+            ...this.imageContent(path, includeImage, mimeType),
             {
               type: "text",
               text: JSON.stringify({
                 success: true,
                 artifact: path,
                 imageIncluded: includeImage,
+                mimeType,
                 ageMs: detail.ageMs,
                 width: detail.width,
                 height: detail.height,
+                screenSize: detail.screenSize,
+                coordinateScale: detail.coordinateScale ?? 1,
                 source: detail.source || "pipewire",
                 captureId: detail.captureId,
                 screenIndex: detail.screenIndex,

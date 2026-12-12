@@ -1,7 +1,9 @@
-# ComputerCTRL
+# ComputerCTRL for macOS
 
 Run the commands in this README from the `mac/` folder (`cd mac`
-from the repository root). Paths below are relative to this OS line.
+from the repository root). Paths below are relative to the macOS line.
+For Linux installation, Wayland/wlroots backends, and packaging, see
+[`../linux/README.md`](../linux/README.md).
 
 An agent-drivable **OS computer-use harness** — the desktop analog of
 BrowserCTRL. It gives an AI agent a clean
@@ -588,10 +590,11 @@ the working LXDE image and installs the tools.
 
 ## Tests
 
-`python3 tools/selftest.py` (in the sandbox — needs tesseract + ImageMagick):
+`python3 tools/selftest.py` (needs tesseract + ImageMagick) runs offline
 regression coverage for the pure grounding logic (OCR marks, menu-gap
 splitting, `locate` sub-word interpolation, `dedup` precedence, icon region
-proposals, grid overlay). 12 assertions, no live display required.
+proposals, grid overlay) plus the hardening suite (`tools/selftest_hardening.py`),
+with no live display required.
 
 On macOS, `python3 tools/macos-selftest.py` performs read-only native permission,
 display, screenshot, region-capture, window-list, and AX-grounding smoke tests.

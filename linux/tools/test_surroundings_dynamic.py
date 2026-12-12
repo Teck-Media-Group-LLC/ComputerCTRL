@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import os,sys,time,subprocess
+import os,time,subprocess
 root=Path.home()/'.local/state/computerctrl'/('surroundings-dynamic-'+time.strftime('%Y%m%d-%H%M%S'));root.mkdir(parents=True,mode=0o700)
 runtime=(Path.home()/'.local/share/computerctrl/runtime').resolve()
 fixture_log=(root/'fixture.log').open('w')

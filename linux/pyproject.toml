@@ -31,12 +31,21 @@ wlroots = ["pywayland>=0.4.18"]
 [project.scripts]
 # Thin wrappers so `computerctrl` / helpers resolve after `pip install -e .`
 computerctrl = "computerctrl:main"
+computerctrl-app = "app:main"
+computerctrl-tray = "tray:main"
 computerctrl-worker = "command_worker:main"
 computerctrl-wayland = "wayland_input:main_entry"
 computerctrl-portal-shot = "portal_shot:main_entry"
 
 [tool.setuptools]
-py-modules = ["computerctrl", "command_worker", "control_client", "control_lease", "artifact_check", "accessibility_health", "visual_readback", "pointer_surroundings", "wayland_input", "wlroots_input", "wlroots_protocol", "portal_shot", "input_style", "session_lock", "hud_overlay", "kill_hotkey", "stream_frame", "desktop_accessibility", "gnome_windows", "observation_guard"]
+py-modules = ["app", "computerctrl", "command_worker", "control_client", "control_lease", "artifact_check", "accessibility_health", "settings_store", "tray", "visual_readback", "pointer_surroundings", "wayland_input", "wlroots_input", "wlroots_protocol", "portal_shot", "input_style", "session_lock", "hud_overlay", "kill_hotkey", "stream_frame", "desktop_accessibility", "gnome_windows", "observation_guard"]
 
 [tool.setuptools.package-data]
 "*" = ["*.md"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["F", "B"]

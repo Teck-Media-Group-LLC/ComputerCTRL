@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#141517"/>
+  <!-- Sleek motion lines trailing behind the cursor (matching macOS cursorarrow.motionlines) -->
+  <g fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round">
+    <line x1="14.5" y1="22.5" x2="22.5" y2="22.5"/>
+    <line x1="11.5" y1="30" x2="23" y2="30"/>
+    <line x1="16" y1="37.5" x2="22.5" y2="37.5"/>
+  </g>
+  <!-- Crisp macOS-style pointer arrow -->
+  <path
+    fill="#ffffff"
+    stroke="#ffffff"
+    stroke-width="2"
+    stroke-linejoin="round"
+    d="M29.5 14.5 L29.5 43.2 L36.4 36.8 L41.5 48.2 L46.2 46.1 L41.1 34.7 L50 34.3 Z"
+  />
+</svg>

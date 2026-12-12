@@ -32,8 +32,25 @@ os.environ.setdefault('MAGICK_THREAD_LIMIT', '2')
 # Resolve sibling modules when invoked through a symlink outside this checkout.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-BACKEND = os.environ.get('COMPUTERCTRL_BACKEND') or os.environ.get('OSCU_BACKEND') \
-    or ('wayland' if os.environ.get('WAYLAND_DISPLAY') and not os.environ.get('DISPLAY','').startswith(':9') else 'x11')
+def _detect_backend():
+    explicit = os.environ.get('COMPUTERCTRL_BACKEND')
+    if explicit:
+        return explicit
+    legacy = os.environ.get('OSCU_BACKEND')
+    if legacy:
+        sys.stderr.write('Warning: OSCU_BACKEND is deprecated; use COMPUTERCTRL_BACKEND instead.\n')
+        return legacy
+    session_type = os.environ.get('XDG_SESSION_TYPE', '').strip().lower()
+    if session_type == 'x11':
+        return 'x11'
+    if session_type == 'wayland':
+        return 'wayland'
+    if os.environ.get('WAYLAND_DISPLAY') and not os.environ.get('DISPLAY', '').startswith(':9'):
+        return 'wayland'
+    return 'x11'
+
+
+BACKEND = _detect_backend()
 
 # ---- state paths (never world-readable /tmp defaults) -----------------------
 # Marks, scan PNGs, diff JSON live under $XDG_STATE_HOME/computerctrl/ (or
@@ -1591,13 +1608,18 @@ class Wayland:
         r = self._in('frame_meta')
         return r if isinstance(r, dict) else {'error': str(r)}
 
-    def grab_frame(self, out):
+    def grab_frame(self, out, image_format='png', max_width=None):
         """Force stream frame only (no portal fallback)."""
         self._last_capture = {}
         parent = os.path.dirname(out)
         if parent:
             ensure_dir(parent)
-        fr = self._in('frame', out)
+        cmd = ['frame', out]
+        if image_format != 'png' or max_width is not None:
+            cmd.append(image_format or 'png')
+            if max_width is not None:
+                cmd.append(str(int(max_width)))
+        fr = self._in(*cmd)
         if isinstance(fr, dict) and fr.get('ok'):
             self._last_capture = fr
             chmod_private(out)
@@ -1983,7 +2005,6 @@ def track_tap(text, timeout=15, interval=0.35, button='left', double=False, wind
     object — human mode lands anywhere in that area (center-biased). Returns a
     small result dict. Does not require a prior scan.
     """
-    import time as _t
     # Faster poll in human/game loops when interval left default-ish.
     try:
         from input_style import is_human, scale_delay
@@ -2123,7 +2144,7 @@ def set_slider(value, x=None, y=None, min_v=0, max_v=100, width=None, via='keys'
 def fill(label, text, dx=0, dy=18):
     """Focus a grounded entry and replace its value; never append by default."""
     if BACKEND == 'wayland':
-        from desktop_accessibility import snapshot, interact, read_text_target
+        from desktop_accessibility import snapshot, read_text_target
         view = snapshot()
         controls = view['controls']
         native = [c for c in controls if c['name'].casefold() == label.casefold()
@@ -2199,7 +2220,7 @@ def paste(text, shortcut="ctrl+v"):
     robust default for entering text. Leaves content on the system clipboard
     (inherent to the technique). Never echoes the value unless
     COMPUTERCTRL_ECHO_VALUES=1."""
-    import shutil, time as _t
+    import shutil
     ensure_input_allowed()
     if BACKEND == 'wayland':
         verified_text_input(text, lambda: be._checked_input('paste', text, shortcut))
@@ -2359,6 +2380,8 @@ def add(name, *args):
     return sp
 ss = add('screenshot', 'out'); ss.add_argument('--grid', action='store_true'); ss.add_argument('--region', default=None)
 fr = add('frame'); fr.add_argument('out', nargs='?', default=None); fr.add_argument('--meta', action='store_true', help='print frame buffer metadata only')
+fr.add_argument('--format', choices=['png', 'jpeg'], default='png', help='output image encoding')
+fr.add_argument('--max-width', type=int, default=None, help='optional downscale width (320-4096) for smaller payloads')
 pt = sub.add_parser(
     'paste',
     help='Paste text via clipboard + Ctrl+V',
@@ -2480,7 +2503,11 @@ def main(argv=None):
             if getattr(be, 'name', '') != 'wayland' or not hasattr(be, 'grab_frame'):
                 print(json.dumps({'ok': False, 'error': 'frame_requires_wayland_daemon'}))
                 return 2
-            r = be.grab_frame(args.out)
+            r = be.grab_frame(
+                args.out,
+                image_format=getattr(args, 'format', 'png'),
+                max_width=getattr(args, 'max_width', None),
+            )
             print(json.dumps(r))
             return 0 if r.get('ok') else 2
     elif args.cmd == 'paste': print(paste(args.text, shortcut=args.key))
@@ -2769,4 +2796,4 @@ if __name__ == '__main__':
         raise SystemExit(main())
     except (RuntimeError, ValueError) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}))
-        raise SystemExit(2)
+        raise SystemExit(2) from exc

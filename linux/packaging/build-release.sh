@@ -3,7 +3,7 @@ set -euo pipefail
 log() { printf '[release] %s\n' "$*" >&2; }
 linux_dir=$(cd -- "$(dirname -- "$0")/.." && pwd)
 repo_dir=$(cd -- "$linux_dir/.." && pwd)
-version=0.6.1
+version=$(tr -d '[:space:]' < "$linux_dir/VERSION")
 dist="$linux_dir/dist/$version"
 work=$(mktemp -d -t computerctrl-release.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
@@ -22,7 +22,8 @@ log 'Prepare a private, filtered local flake snapshot'
 # its source root. Only Linux runtime sources and packaging inputs are copied.
 mkdir -p "$work/source"
 cp "$linux_dir/"*.py "$linux_dir/computerctrl-mcp.mjs" \
-  "$linux_dir/default.nix" "$linux_dir/flake.nix" "$linux_dir/README.md" "$work/source/"
+  "$linux_dir/default.nix" "$linux_dir/flake.nix" "$linux_dir/README.md" \
+  "$linux_dir/VERSION" "$work/source/"
 cp -r "$linux_dir/desktop" "$linux_dir/systemd" "$linux_dir/packaging" "$work/source/"
 cp "$repo_dir/LICENSE" "$repo_dir/THIRD_PARTY_NOTICES.md" "$work/source/"
 if [[ -f "$linux_dir/flake.lock" ]]; then cp "$linux_dir/flake.lock" "$work/source/"; fi
@@ -40,12 +41,12 @@ export PATH="$linux_dir/.gcroots/release-tools/bin:$PATH"
 nix build --builders '' "$flake#default" --out-link "$linux_dir/.gcroots/app"
 app=$(readlink -f "$linux_dir/.gcroots/app")
 log 'Record exact input revisions and actual runtime closure'
-python3 - "$work/source/flake.lock" "$dist/build-info.json" <<'PY'
+python3 - "$work/source/flake.lock" "$dist/build-info.json" "$version" <<'PY'
 import json, sys
 from pathlib import Path
 lock = json.loads(Path(sys.argv[1]).read_text())
 nodes = lock['nodes']
-info = {'version': '0.6.1', 'system': 'x86_64-linux',
+info = {'version': sys.argv[3], 'system': 'x86_64-linux',
         'inputs': {name: node['locked'] for name, node in nodes.items() if 'locked' in node}}
 assert info['inputs']['nixpkgs']['rev']
 assert info['inputs']['appimage']['rev']

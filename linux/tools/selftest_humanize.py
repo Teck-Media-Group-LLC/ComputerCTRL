@@ -6,7 +6,6 @@ events are captured by a fake object.
 """
 import contextlib
 import io
-import math
 import os
 import random
 import sys

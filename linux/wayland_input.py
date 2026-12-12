@@ -53,7 +53,7 @@ for i, ch in enumerate('1234567890'):
     KEYCODES[ch] = 2 + i
 ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
 BASES = [16, 30, 44]
-for row, base in zip(ROWS, BASES):
+for row, base in zip(ROWS, BASES, strict=True):
     for i, ch in enumerate(row):
         KEYCODES[ch] = base + i
 BTN = {'left': 0x110, 'middle': 0x112, 'right': 0x111}   # BTN_LEFT/RIGHT/MIDDLE
@@ -64,14 +64,23 @@ BTN = {'left': 0x110, 'middle': 0x112, 'right': 0x111}   # BTN_LEFT/RIGHT/MIDDLE
 # each to the right keycode+modifiers on the CURRENT layout, so this survives
 # keyboard/layout changes (physical or virtual) — unlike raw evdev keycodes.
 KEYSYMS = {
-    'Return': 0xff0d, 'Enter': 0xff0d, 'Tab': 0xff09, 'Escape': 0xff1b, 'BackSpace': 0xff08,
-    'Delete': 0xffff, 'space': 0x20, ' ': 0x20, 'Up': 0xff52, 'Down': 0xff54, 'Left': 0xff51,
-    'Right': 0xff53, 'Home': 0xff50, 'End': 0xff57, 'PageUp': 0xff55, 'PageDown': 0xff56,
-    'Insert': 0xff63, 'ctrl': 0xffe3, 'control': 0xffe3, 'shift': 0xffe1, 'alt': 0xffe9,
-    'super': 0xffeb, 'meta': 0xffeb,
+    'Return': 0xff0d, 'Enter': 0xff0d, 'KP_Enter': 0xff8d,
+    'Tab': 0xff09, 'Escape': 0xff1b, 'esc': 0xff1b,
+    'BackSpace': 0xff08, 'backspace': 0xff08,
+    'Delete': 0xffff, 'del': 0xffff, 'space': 0x20, ' ': 0x20,
+    'Up': 0xff52, 'Down': 0xff54, 'Left': 0xff51, 'Right': 0xff53,
+    'Home': 0xff50, 'End': 0xff57,
+    'PageUp': 0xff55, 'Prior': 0xff55, 'PageDown': 0xff56, 'Next': 0xff56,
+    'Insert': 0xff63, 'Caps_Lock': 0xffe5,
+    'ctrl': 0xffe3, 'control': 0xffe3, 'Control_L': 0xffe3, 'Control_R': 0xffe4,
+    'shift': 0xffe1, 'Shift_L': 0xffe1, 'Shift_R': 0xffe2,
+    'alt': 0xffe9, 'Alt_L': 0xffe9, 'Alt_R': 0xffea,
+    'super': 0xffeb, 'Super_L': 0xffeb, 'Super_R': 0xffec,
+    'meta': 0xffeb, 'Meta_L': 0xffe7, 'Meta_R': 0xffe8,
 }
 for _i in range(1, 13):
     KEYSYMS[f'F{_i}'] = 0xffbe + (_i - 1)   # F1..F12
+_KEYSYMS_LOWER = {k.lower(): v for k, v in KEYSYMS.items()}
 
 def char_to_keysym(c):
     if c in ('\n', '\r'): return KEYSYMS['Return']
@@ -84,7 +93,7 @@ def named_keysym(name):
         return KEYSYMS[name]
     if len(name) == 1:
         return char_to_keysym(name)
-    return KEYSYMS.get(name.lower())
+    return _KEYSYMS_LOWER.get(name.lower())
 
 # Request a revocable standing grant when supported by the portal backend.
 # Store each rotated restore token privately; a backend may still prompt when
@@ -847,7 +856,7 @@ class Remote:
 
     def key(self, seq):
         # Combos (ctrl+l, alt+Tab). Keysym path first, keycode fallback.
-        from input_style import is_human, sleep_s
+        from input_style import is_human
         parts = seq.split('+')
         if any(named_keysym(part) is None for part in parts):
             raise ValueError(f'unknown key in chord: {seq}')
@@ -938,29 +947,122 @@ def kill_latched() -> dict | None:
     return None
 
 
+_A11Y_REACHABLE_CACHE = {'checked_at': 0.0, 'ok': False}
+
+
+def _a11y_bus_reachable():
+    """Return True only when the session D-Bus exposes org.a11y.Bus.
+
+    Avoids calling pyatspi/libdbind without a bus, because libdbind aborts the
+    process via g_error() when no accessibility bus exists.
+    """
+    import time
+    now = time.monotonic()
+    if now - _A11Y_REACHABLE_CACHE['checked_at'] < 5.0:
+        return _A11Y_REACHABLE_CACHE['ok']
+    ok = False
+    if os.environ.get('DBUS_SESSION_BUS_ADDRESS') or os.environ.get('AT_SPI_BUS_ADDRESS'):
+        try:
+            from accessibility_health import status as a11y_status
+            ok = bool(a11y_status().get('available'))
+        except (ImportError, OSError, RuntimeError, ValueError):
+            ok = False
+    _A11Y_REACHABLE_CACHE['checked_at'] = now
+    _A11Y_REACHABLE_CACHE['ok'] = ok
+    return ok
+
+
+def _active_app_context():
+    """Return (app_name, window_title) of the currently focused desktop window, or (None, None)."""
+    if not _a11y_bus_reachable():
+        return None, None
+    try:
+        from desktop_accessibility import active_window
+        win = active_window()
+        if isinstance(win, dict):
+            return win.get('app') or None, win.get('name') or None
+    except (ImportError, OSError, RuntimeError, ValueError):
+        pass
+    return None, None
+
+
+def _enforce_app_permission(verb, context):
+    """Enforce per-app allowlist / protected-app blocklist from local settings."""
+    from control_lease import ControlError
+    import settings_store
+    cfg = settings_store.load_settings()
+    if cfg['allowAnyApplication'] and not cfg['blockedApplications']:
+        return ''
+    app_name, window_title = _active_app_context()
+    verdict = settings_store.check_app_permission(app_name, window_title, cfg)
+    if not verdict['allowed']:
+        if verdict.get('code') == 'app_not_approved':
+            settings_store.record_pending_approval(
+                verdict.get('app') or '',
+                window_title or '',
+                context.get('session') or '',
+            )
+        raise ControlError(verdict['code'], verdict['message'])
+    return verdict.get('app') or ''
+
+
 def dispatch(r, argv, context=None):
     from control_lease import ControlError
+    import settings_store
     context = context or {}
     r.control_context = context
-    mutation = bool(argv) and argv[0] in _MUTATION_VERBS
+    verb = argv[0] if argv else ''
+    mutation = bool(argv) and verb in _MUTATION_VERBS
+    audited = mutation or verb in ('control_claim', 'control_release', 'kill', 'clear_kill')
+    active_app = ''
     try:
         r.check_capture_health()
-        if mutation or (argv and argv[0] == 'recover_capture'):
+        if mutation or verb == 'recover_capture':
             if r.killed or kill_latched():
                 r.control.revoke('emergency-stop')
-                raise ControlError('killed', 'Emergency stop is active; resume from the tray')
+                raise ControlError('killed', 'Emergency stop is active; resume from ComputerCtrl')
             if not r.alive or not r.started:
                 raise ControlError('permission_ended', 'Screen access has ended')
             if mutation:
                 r.require_control(renew=True)
-                if argv[0] in ('type', 'key', 'paste') and any(context.get('focus') or []):
+                active_app = _enforce_app_permission(verb, context)
+                if verb in ('type', 'key', 'paste') and any(context.get('focus') or []):
                     from desktop_accessibility import require_focus
                     require_focus(*context['focus'])
             else:
                 r.control.require(context.get('session'), context.get('lease'))
         if mutation and r.frames is not None:
             r.frames.touch()
-        return _dispatch(r, argv)
+        result = _dispatch(r, argv)
+        if audited:
+            try:
+                settings_store.record_audit(
+                    verb,
+                    session=context.get('session') or '',
+                    ok=not (isinstance(result, dict) and result.get('ok') is False),
+                    app=active_app,
+                    args=argv[1:],
+                    error=(result.get('message') or result.get('error'))
+                    if isinstance(result, dict) and result.get('ok') is False
+                    else None,
+                )
+            except OSError:
+                pass
+        return result
+    except Exception as exc:
+        if audited:
+            try:
+                settings_store.record_audit(
+                    verb,
+                    session=context.get('session') or '',
+                    ok=False,
+                    app=active_app,
+                    args=argv[1:],
+                    error=str(exc),
+                )
+            except OSError:
+                pass
+        raise
     finally:
         if mutation and r.frames is not None:
             r.frames.touch(after_input=True)
@@ -982,6 +1084,26 @@ def _dispatch(r, argv):
         return r.control.release(context.get('session'), context.get('lease'))
     if verb == 'control_status':
         return r.control.status(context.get('session'), context.get('lease'))
+    if verb == 'settings_get':
+        import settings_store
+        return {
+            'settings': settings_store.load_settings(),
+            'pendingApprovals': settings_store.list_pending_approvals(),
+        }
+    if verb == 'settings_set':
+        import json as _json
+        import settings_store
+        patch = _json.loads(argv[1]) if len(argv) > 1 else {}
+        return {'settings': settings_store.update_settings(patch)}
+    if verb == 'clear_kill':
+        r.killed = False
+        try:
+            kp = _kill_file_path()
+            if os.path.exists(kp):
+                os.unlink(kp)
+        except OSError:
+            pass
+        return {'ok': True, 'killed': False}
     if verb == 'recover_capture':
         return r.recover_capture()
     if verb == 'ui_interact':
@@ -1081,7 +1203,7 @@ def _dispatch(r, argv):
     elif verb == 'select_screen':
         return r.select_screen(argv[1])
     elif verb == 'frame':
-        # ["frame", "/abs/or/rel/out.png"] — copy latest PipeWire frame to disk.
+        # ["frame", "/abs/or/rel/out.png", fmt?, max_width?] — copy latest PipeWire frame to disk.
         if not r.alive or not r.started:
             return {'ok': False, 'error': 'session_closed'}
         if r.frames is None:
@@ -1090,7 +1212,14 @@ def _dispatch(r, argv):
         if meta.get('error') or not meta.get('running'):
             return {'ok': False, 'error': 'capture_unavailable', 'frame': meta}
         path = argv[1] if len(argv) > 1 else os.path.join(state_dir(), 'frame.png')
-        return {**r.frames.save_png(path), 'captureId': r.capture_id, 'screenIndex': r.selected_stream}
+        image_format = argv[2] if len(argv) > 2 and argv[2] else 'png'
+        max_width = int(argv[3]) if len(argv) > 3 and argv[3] else None
+        extra = {}
+        if image_format != 'png':
+            extra['image_format'] = image_format
+        if max_width is not None:
+            extra['max_width'] = max_width
+        return {**r.frames.save_png(path, **extra), 'captureId': r.capture_id, 'screenIndex': r.selected_stream}
     elif verb == 'status':
         from accessibility_health import status as accessibility_status
         try:
@@ -1108,6 +1237,19 @@ def _dispatch(r, argv):
         bounds = r.stream_bounds() if hasattr(r, 'stream_bounds') else None
         active = bool(r.started and r.alive)
         input_backend = getattr(r, 'input_backend', 'portal')
+        try:
+            import settings_store
+            cfg = settings_store.load_settings()
+            pending_count = len(settings_store.list_pending_approvals())
+            settings_summary = {
+                'allowAnyApplication': cfg['allowAnyApplication'],
+                'approvedCount': len(cfg['approvedApplications']),
+                'blockedCount': len(cfg['blockedApplications']),
+                'pendingApprovals': pending_count,
+                'inputStyle': cfg['inputStyle'],
+            }
+        except (ImportError, OSError, ValueError):
+            settings_summary = None
         return {'daemonAlive': True, 'portalSession': bool(r.session and active),
                 'inputSession': active, 'inputBackend': input_backend,
                 'captureBackend': getattr(r, 'capture_backend', 'screencast'),
@@ -1116,6 +1258,7 @@ def _dispatch(r, argv):
                 'hud': {'enabled': getattr(r, 'hud_enabled', False),
                         'running': bool(getattr(r, 'hud_process', None) and r.hud_process.poll() is None)},
                 'accessibility': accessibility_status(),
+                'settings': settings_summary,
                 'inputAuthorised': bool(r.started and r.alive and r.devices & 1),
                 'control':r.control.status(context.get('session'), context.get('lease')),
                 'captureRecoveryRequired':r.capture_recovery_required,
@@ -1185,6 +1328,11 @@ def daemon():
     signal.signal(signal.SIGTERM, stop_signal)
     signal.signal(signal.SIGINT, stop_signal)
 
+    import settings_store
+    saved_cfg = settings_store.load_settings()
+    if not os.environ.get('COMPUTERCTRL_WAYLAND_INPUT') and saved_cfg.get('waylandInputMode') in ('auto', 'portal', 'wlroots'):
+        os.environ['COMPUTERCTRL_WAYLAND_INPUT'] = saved_cfg['waylandInputMode']
+
     try:
         r = start_remote()
     except (RuntimeError, GLib.GError) as exc:
@@ -1250,10 +1398,11 @@ def daemon():
     # COMPUTERCTRL_HUD=0 disables banner; hotkey listener still starts unless
     # COMPUTERCTRL_HOTKEY=0.
     hud_proc = None
-    hotkey_threads = []
-    want_hud = os.environ.get('COMPUTERCTRL_HUD', '1').strip().lower() not in (
-        '0', 'false', 'no', 'off',
-    )
+    hud_env = os.environ.get('COMPUTERCTRL_HUD')
+    if hud_env is not None and hud_env.strip() != '':
+        want_hud = hud_env.strip().lower() not in ('0', 'false', 'no', 'off')
+    else:
+        want_hud = bool(saved_cfg.get('hudEnabled', True))
     want_hotkey = os.environ.get('COMPUTERCTRL_HOTKEY', '1').strip().lower() not in (
         '0', 'false', 'no', 'off',
     )

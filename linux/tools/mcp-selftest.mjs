@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile, mkdir, stat } from "node:fs/promises";
 import { dirname } from "node:path";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import net from "node:net";
@@ -17,6 +18,28 @@ import {
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
+function resolveTestPython() {
+  if (process.env.COMPUTERCTRL_PYTHON?.trim()) {
+    return process.env.COMPUTERCTRL_PYTHON.trim();
+  }
+  const candidates = [
+    "python3",
+    "computerctrl-python",
+    join(homedir(), ".local", "bin", "computerctrl-python"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["-c", "import PIL"], { stdio: "ignore", timeout: 3000 });
+      return candidate;
+    } catch {
+      // Try next candidate.
+    }
+  }
+  return "python3";
+}
+
+const TEST_PYTHON = resolveTestPython();
+
 const roots = [];
 test.afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -25,6 +48,16 @@ test.afterEach(async () => {
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "computerctrl-mcp-test-"));
   roots.push(root);
+  const binDir = join(root, "bin");
+  await mkdir(binDir, { recursive: true });
+  for (const tool of ["tesseract", "import", "convert", "xdotool"]) {
+    await writeFile(join(binDir, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  }
+  const env = {
+    ...process.env,
+    COMPUTERCTRL_PYTHON: TEST_PYTHON,
+    PATH: `${binDir}${delimiter}${process.env.PATH || ""}`,
+  };
   const script = join(root, "computerctrl-fixture.py");
   const log = join(root, "calls.jsonl");
   await writeFile(script, `
@@ -85,7 +118,7 @@ elif cmd == 'surroundings':
 else:
     print(cmd + ' ok')
 `, { mode: 0o600 });
-  return { root, script, log };
+  return { root, script, log, env };
 }
 
 function textPayload(result) {
@@ -94,7 +127,7 @@ function textPayload(result) {
 }
 
 test("persistent worker reuses its process and aborts queued actions after timeout", async () => {
-  const { root, log } = await fixture();
+  const { root, log, env } = await fixture();
   const script=join(root,'computerctrl.py');
   await writeFile(script, `
 import json,os,time
@@ -111,7 +144,7 @@ def main(args):
     return 0
 `);
   await writeFile(join(root,'command_worker.py'),await readFile(new URL('../command_worker.py',import.meta.url)));
-  const adapter=new ComputerCtrlAdapter({env:{...process.env,COMPUTERCTRL_SCRIPT:script,
+  const adapter=new ComputerCtrlAdapter({env:{...env,COMPUTERCTRL_SCRIPT:script,
     COMPUTERCTRL_WORKER:'1',COMPUTERCTRL_STATE_DIR:root,COMPUTERCTRL_ARTIFACTS_DIR:root,FIXTURE_LOG:log}});
   try {
     const a=JSON.parse((await adapter.run(['inspect'])).stdout);
@@ -130,7 +163,7 @@ def main(args):
 });
 
 test("fragmented daemon status distinguishes emergency stop and preserves external locks", async () => {
-  const { root, script, log } = await fixture();
+  const { root, script, log, env } = await fixture();
   const socketPath = join(root, 'wayland.sock');
   await writeFile(join(root, 'sock_token'), 'test-token', { mode: 0o600 });
   const server = net.createServer(socket => {
@@ -142,7 +175,7 @@ test("fragmented daemon status distinguishes emergency stop and preserves extern
   await new Promise(resolve => server.listen(socketPath, resolve));
   try {
     const adapter = new ComputerCtrlAdapter({ platform: 'linux', env: {
-      ...process.env, COMPUTERCTRL_BACKEND: 'wayland', COMPUTERCTRL_SCRIPT: script,
+      ...env, COMPUTERCTRL_BACKEND: 'wayland', COMPUTERCTRL_SCRIPT: script,
       COMPUTERCTRL_STATE_DIR: root, COMPUTERCTRL_WL_SOCK: socketPath,
       COMPUTERCTRL_ARTIFACTS_DIR: root,
       FIXTURE_LOG: log,
@@ -189,8 +222,8 @@ test("publishes a unique allowlist with no arbitrary command surface", () => {
 });
 
 test("surroundings returns a cropped image and rejects incomplete anchors before execution", async () => {
-  const {root,script,log}=await fixture();
-  const adapter=new ComputerCtrlAdapter({platform:'linux',inputReadyOverride:true,env:{...process.env,
+  const {root,script,log,env}=await fixture();
+  const adapter=new ComputerCtrlAdapter({platform:'linux',inputReadyOverride:true,env:{...env,
     COMPUTERCTRL_BACKEND:'wayland',COMPUTERCTRL_SCRIPT:script,COMPUTERCTRL_ARTIFACTS_DIR:root,FIXTURE_LOG:log}});
   try {
     const result=await adapter.call('computer_surroundings',{x:100,y:80,width:300,height:200});
@@ -208,7 +241,7 @@ test("surroundings returns a cropped image and rejects incomplete anchors before
 });
 
 test("permission is independent of ownership, private receipts are used, and close fences input", async () => {
-  const { root, script } = await fixture();
+  const { root, script, env } = await fixture();
   const socketPath=join(root,'broker.sock');
   await writeFile(join(root,'sock_token'),'test-token',{mode:0o600});
   let owner=null;
@@ -229,7 +262,7 @@ test("permission is independent of ownership, private receipts are used, and clo
     });
   });
   await new Promise(resolve=>server.listen(socketPath,resolve));
-  const adapter=new ComputerCtrlAdapter({platform:'linux',env:{...process.env,COMPUTERCTRL_BACKEND:'wayland',
+  const adapter=new ComputerCtrlAdapter({platform:'linux',env:{...env,COMPUTERCTRL_BACKEND:'wayland',
     COMPUTERCTRL_SCRIPT:script,COMPUTERCTRL_STATE_DIR:root,COMPUTERCTRL_WL_SOCK:socketPath,COMPUTERCTRL_ARTIFACTS_DIR:root}});
   try {
     const before=await adapter.status();
@@ -248,8 +281,8 @@ test("permission is independent of ownership, private receipts are used, and clo
 });
 
 test("artifact tools validate real outputs without sending desktop input", async () => {
-  const { root }=await fixture();
-  const adapter=new ComputerCtrlAdapter({env:{...process.env,COMPUTERCTRL_SCRIPT:join(REPO_ROOT,'computerctrl.py'),
+  const { root, env }=await fixture();
+  const adapter=new ComputerCtrlAdapter({env:{...env,COMPUTERCTRL_SCRIPT:join(REPO_ROOT,'computerctrl.py'),
     COMPUTERCTRL_BACKEND:'x11',COMPUTERCTRL_STATE_DIR:root,COMPUTERCTRL_ARTIFACTS_DIR:root}});
   try {
     const path=join(root,'export.png');
@@ -265,10 +298,10 @@ test("artifact tools validate real outputs without sending desktop input", async
 });
 
 test("semantic tools preserve identity and scan forwards explicit region/mode", async () => {
-  const { root, script, log } = await fixture();
+  const { root, script, log, env } = await fixture();
   const adapter = new ComputerCtrlAdapter({
     platform: "linux", inputReadyOverride: true,
-    env: { ...process.env, COMPUTERCTRL_BACKEND: "x11", COMPUTERCTRL_SCRIPT: script,
+    env: { ...env, COMPUTERCTRL_BACKEND: "x11", COMPUTERCTRL_SCRIPT: script,
       COMPUTERCTRL_ARTIFACTS_DIR: root, FIXTURE_LOG: log },
   });
   const inspection = textPayload(await adapter.call("computer_inspect", { window: "Fixture", includeText: true }));
@@ -289,11 +322,11 @@ test("semantic tools preserve identity and scan forwards explicit region/mode", 
 });
 
 test("status is passive and reports Linux capability without invoking ComputerCTRL", async () => {
-  const { root, script, log } = await fixture();
+  const { root, script, log, env } = await fixture();
   const adapter = new ComputerCtrlAdapter({
     platform: "linux",
     env: {
-      ...process.env,
+      ...env,
       COMPUTERCTRL_BACKEND: "x11",
       COMPUTERCTRL_SCRIPT: script,
       COMPUTERCTRL_ARTIFACTS_DIR: root,
@@ -314,13 +347,13 @@ test("status is passive and reports Linux capability without invoking ComputerCT
 });
 
 test("default Wayland control paths are under XDG runtime/state, not /tmp", async () => {
-  const { root, script } = await fixture();
+  const { root, script, env } = await fixture();
   const xdgState = join(root, "xdg-state");
   const xdgRuntime = join(root, "xdg-runtime");
   const adapter = new ComputerCtrlAdapter({
     platform: "linux",
     env: {
-      ...process.env,
+      ...env,
       COMPUTERCTRL_BACKEND: "wayland",
       COMPUTERCTRL_SCRIPT: script,
       COMPUTERCTRL_ARTIFACTS_DIR: root,
@@ -343,11 +376,11 @@ test("default Wayland control paths are under XDG runtime/state, not /tmp", asyn
 });
 
 test("scan and screenshot keep artifacts session-isolated and return bounded native image content", async () => {
-  const { root, script, log } = await fixture();
+  const { root, script, log, env } = await fixture();
   const adapter = new ComputerCtrlAdapter({
     platform: "linux",
     env: {
-      ...process.env,
+      ...env,
       COMPUTERCTRL_BACKEND: "x11",
       COMPUTERCTRL_SCRIPT: script,
       COMPUTERCTRL_ARTIFACTS_DIR: root,
@@ -377,10 +410,10 @@ test("scan and screenshot keep artifacts session-isolated and return bounded nat
 });
 
 test("sensitive input is never echoed on success or failure", async () => {
-  const { root, script, log } = await fixture();
+  const { root, script, log, env } = await fixture();
   const secret = "private value with spaces ; $(not-a-shell)";
   const baseEnv = {
-    ...process.env,
+    ...env,
     COMPUTERCTRL_BACKEND: "x11",
     COMPUTERCTRL_SCRIPT: script,
     COMPUTERCTRL_ARTIFACTS_DIR: root,
@@ -409,11 +442,11 @@ test("sensitive input is never echoed on success or failure", async () => {
 });
 
 test("rejects unknown arguments/tools and converts oversized child output into a bounded error", async () => {
-  const { root, script, log } = await fixture();
+  const { root, script, log, env } = await fixture();
   const adapter = new ComputerCtrlAdapter({
     platform: "linux",
     env: {
-      ...process.env,
+      ...env,
       COMPUTERCTRL_BACKEND: "x11",
       COMPUTERCTRL_SCRIPT: script,
       COMPUTERCTRL_ARTIFACTS_DIR: root,
@@ -430,9 +463,9 @@ test("rejects unknown arguments/tools and converts oversized child output into a
 });
 
 test("handles initialize/notification/list/call protocol messages", async () => {
-  const { root, script, log } = await fixture();
+  const { root, script, log, env } = await fixture();
   const adapter = new ComputerCtrlAdapter({ platform: "linux", env: {
-    ...process.env,
+    ...env,
     COMPUTERCTRL_BACKEND: "x11",
     COMPUTERCTRL_SCRIPT: script,
     COMPUTERCTRL_ARTIFACTS_DIR: root,

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux-lint-and-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install runtime test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick tesseract-ocr tesseract-ocr-eng
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pillow ruff
+      - name: Ruff lint check
+        run: ruff check --config linux/pyproject.toml linux/
+      - name: Python offline self-tests
+        run: |
+          cd linux
+          for test_script in tools/selftest*.py; do
+            echo "=== Running $test_script ==="
+            PYTHONPATH=. python3 "$test_script"
+          done
+      - name: MCP adapter self-tests
+        run: |
+          cd linux
+          node tools/mcp-selftest.mjs
+
+  linux-nix-and-wlroots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Build Linux flake (path:./linux)
+        run: nix build path:./linux --out-link /tmp/computerctrl-result
+      - name: Run headless Sway wlroots integration test
+        run: |
+          nix develop path:./linux#wlroots-test --command env \
+            COMPUTERCTRL_PYTHON=/tmp/computerctrl-result/bin/computerctrl-python \
+            bash linux/tools/test_wlroots_headless.sh
+
+  macos-host-tests:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Swift host unit tests
+        run: swift test --package-path mac/mac-app
+      - name: macOS adapter unit tests
+        run: |
+          cd mac
+          node --test tools/mcp-selftest.mjs
+          node --test tools/computer-use-selftest.mjs
+          node --test tools/openai-adapter-selftest.mjs
+          python3 tools/macos-app-client-selftest.py
+          python3 tools/action-batch-selftest.py

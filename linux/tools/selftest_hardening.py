@@ -10,15 +10,9 @@ import os, sys, json, tempfile, stat, io, contextlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import importlib.util
 PASS = FAIL = SKIP = 0
-try:
-    import gi
-except ModuleNotFoundError as exc:
-    if exc.name != 'gi':
-        raise
-    HAVE_GI = False
-else:
-    HAVE_GI = True
+HAVE_GI = importlib.util.find_spec('gi') is not None
 
 def skip(name):
     global SKIP
@@ -153,7 +147,11 @@ def test_redaction():
         mp = os.path.join(td, 'marks.json')
         json.dump(marks, open(mp, 'w'))
         old_marks = cc.MARKS_CACHE
+        old_state_env = os.environ.get('COMPUTERCTRL_STATE_DIR')
+        old_lock_env = os.environ.get('COMPUTERCTRL_LOCK_PATH')
         cc.MARKS_CACHE = mp
+        os.environ['COMPUTERCTRL_STATE_DIR'] = td
+        os.environ['COMPUTERCTRL_LOCK_PATH'] = os.path.join(td, 'session.lock')
         try:
             os.environ.pop('COMPUTERCTRL_ECHO_VALUES', None)
             buf = io.StringIO()
@@ -196,6 +194,14 @@ def test_redaction():
             del os.environ['COMPUTERCTRL_ECHO_VALUES']
         finally:
             cc.MARKS_CACHE = old_marks
+            if old_state_env is None:
+                os.environ.pop('COMPUTERCTRL_STATE_DIR', None)
+            else:
+                os.environ['COMPUTERCTRL_STATE_DIR'] = old_state_env
+            if old_lock_env is None:
+                os.environ.pop('COMPUTERCTRL_LOCK_PATH', None)
+            else:
+                os.environ['COMPUTERCTRL_LOCK_PATH'] = old_lock_env
             cc.be = saved_be
             cc.BACKEND = saved_backend
             os.environ.pop('COMPUTERCTRL_ECHO_VALUES', None)

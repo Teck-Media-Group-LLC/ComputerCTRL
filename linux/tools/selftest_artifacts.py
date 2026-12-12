@@ -45,7 +45,7 @@ class ArtifactTests(TestCase):
         result=inspect_artifact(self.path,'png')
         self.assertEqual((result['width'],result['height']),(43,27))
         self.path.write_bytes(self.path.read_bytes()[:35])
-        with self.assertRaises(Exception): inspect_artifact(self.path,'png')
+        with self.assertRaises((OSError, ValueError)): inspect_artifact(self.path,'png')
 
     def test_fifo_is_rejected_without_blocking(self):
         os.mkfifo(self.path)

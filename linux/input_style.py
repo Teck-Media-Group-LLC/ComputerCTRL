@@ -26,7 +26,15 @@ from typing import Any, Callable, Mapping
 
 
 def input_style() -> str:
-    raw = (os.environ.get('COMPUTERCTRL_INPUT_STYLE') or 'robot').strip().lower()
+    env_raw = os.environ.get('COMPUTERCTRL_INPUT_STYLE')
+    if env_raw is not None and env_raw.strip() != '':
+        raw = env_raw.strip().lower()
+    else:
+        try:
+            from settings_store import load_settings
+            raw = str(load_settings().get('inputStyle', 'robot')).strip().lower()
+        except (ImportError, OSError, ValueError):
+            raw = 'robot'
     if raw in ('human', 'natural', 'smooth', '1', 'true', 'yes', 'on'):
         return 'human'
     return 'robot'
