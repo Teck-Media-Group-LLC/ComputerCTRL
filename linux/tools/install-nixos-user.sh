@@ -22,7 +22,7 @@ if command -v nix >/dev/null 2>&1; then
 else
   nix-build "$repo_dir/default.nix" --out-link "$runtime"
 fi
-for name in computerctrl computerctrl-worker computerctrl-wayland computerctrl-tray computerctrl-app computerctrl-hud computerctrl-python computerctrl-mcp; do
+for name in computerctrl computerctrl-worker computerctrl-wayland computerctrl-tray computerctrl-app computerctrl-glow computerctrl-hud computerctrl-python computerctrl-mcp; do
   destination="$HOME/.local/bin/$name"
   if [[ -e "$destination" && ! -L "$destination" ]]; then
     echo "Refusing to replace existing file: $destination" >&2

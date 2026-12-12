@@ -174,6 +174,7 @@ behavior still require validation on those compositors.
 | `computerctrl-wayland` | Portal helper; `daemon` starts a session |
 | `computerctrl-tray` | Tray menu and quick session controls |
 | `computerctrl-app` | Desktop Control Center for permissions, app allowlist, settings, MCP setup, and logs |
+| `computerctrl-glow` | Click-through spectrum edge glow overlay while an agent actively controls the screen |
 | `computerctrl-hud` | On-screen control indicator |
 | `computerctrl-worker` | Persistent worker used by the adapter |
 | `computerctrl-python` | Bundled Python interpreter for helpers |

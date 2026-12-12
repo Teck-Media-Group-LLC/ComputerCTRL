@@ -1134,6 +1134,28 @@ def build_application():
                 False,
                 0,
             )
+            self.glow_combo = Gtk.ComboBoxText()
+            self.glow_combo.append('active', 'Animated when agent is active')
+            self.glow_combo.append('always', 'Always while screen access is on')
+            self.glow_combo.append('static', 'Static (reduced motion)')
+            self.glow_combo.append('off', 'Off')
+            self.glow_combo.connect('changed', lambda *_: self._save_ui_settings())
+            glow_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            glow_controls.pack_start(self.glow_combo, False, False, 0)
+            preview_glow_btn = self._styled_button(
+                'Preview', 'cc-btn-soft', lambda *_: self._preview_screen_glow()
+            )
+            glow_controls.pack_start(preview_glow_btn, False, False, 0)
+            appear_card.pack_start(
+                setting_row(
+                    'Screen edge activity glow',
+                    'Click-through spectrum border around the monitor while an agent controls the screen.',
+                    glow_controls,
+                ),
+                False,
+                False,
+                0,
+            )
             box.pack_start(appear_card, False, False, 0)
 
             # Startup & Daemon card
@@ -1356,6 +1378,7 @@ def build_application():
                 self.audit_switch.set_active(bool(cfg['auditLogEnabled']))
                 self.theme_combo.set_active_id(cfg.get('uiTheme', 'light'))
                 self.accent_combo.set_active_id(cfg.get('uiAccent', 'tiffany'))
+                self.glow_combo.set_active_id(cfg.get('screenGlow', 'active'))
                 self._update_theme_button_label(cfg.get('uiTheme', 'light'))
             finally:
                 self._syncing = False
@@ -1396,6 +1419,7 @@ def build_application():
                 'allowAnyApplication': self.allow_any_switch.get_active(),
                 'waylandInputMode': self.backend_combo.get_active_id() or 'auto',
                 'hudEnabled': self.hud_switch.get_active(),
+                'screenGlow': self.glow_combo.get_active_id() or 'active',
                 'inputStyle': self.style_combo.get_active_id() or 'robot',
                 'defaultLeaseTtl': int(self.ttl_spin.get_value()),
                 'auditLogEnabled': self.audit_switch.get_active(),
@@ -1557,6 +1581,22 @@ def build_application():
             self.copy_feedback.set_text('Copied')
             self.copy_feedback.show()
             GLib.timeout_add_seconds(2, lambda: (self.copy_feedback.hide(), False)[1])
+
+        def _preview_screen_glow(self):
+            exe = shutil.which('computerctrl-glow')
+            if exe:
+                cmd = [exe, 'preview', '4']
+            else:
+                candidate = Path(__file__).resolve().parents[2] / 'bin' / 'computerctrl-glow'
+                cmd = (
+                    [str(candidate), 'preview', '4']
+                    if candidate.exists()
+                    else [sys.executable, str(Path(__file__).resolve().with_name('screen_glow.py')), 'preview', '4']
+                )
+            try:
+                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
 
         def _open_accessibility_settings(self):
             def work():

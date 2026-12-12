@@ -46,6 +46,7 @@ if [ $1 -eq 0 ]; then /usr/share/computerctrl/apparmor/apparmor-remove.sh; fi
 /usr/bin/computerctrl-wayland
 /usr/bin/computerctrl-tray
 /usr/bin/computerctrl-app
+/usr/bin/computerctrl-glow
 /usr/bin/computerctrl-hud
 /usr/bin/computerctrl-worker
 /usr/bin/computerctrl-python

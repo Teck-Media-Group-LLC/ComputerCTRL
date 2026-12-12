@@ -23,7 +23,7 @@ fi
 # Quoted launcher paths support spaces. Reject characters needing shell/unit
 # escaping instead of writing an ambiguous executable path.
 case "$destination" in *"'"*|*'"'*|*$'\n'*|*$'\r'*|*'%'*|*'\'*) echo 'Unsupported install path' >&2; exit 1 ;; esac
-commands=(computerctrl computerctrl-mcp computerctrl-wayland computerctrl-tray computerctrl-app computerctrl-hud computerctrl-worker computerctrl-python)
+commands=(computerctrl computerctrl-mcp computerctrl-wayland computerctrl-tray computerctrl-app computerctrl-glow computerctrl-hud computerctrl-worker computerctrl-python)
 [[ ! -e "$destination" && ! -L "$destination" ]] || { echo "Already exists: $destination" >&2; exit 1; }
 for name in "${commands[@]}"; do
   [[ ! -e "$bin/$name" && ! -L "$bin/$name" ]] || { echo "Already exists: $bin/$name" >&2; exit 1; }

@@ -27,6 +27,7 @@ DEFAULT_SETTINGS = {
     'blockedApplications': list(DEFAULT_BLOCKED_APPS),
     'inputStyle': 'robot',
     'hudEnabled': False,
+    'screenGlow': 'active',
     'waylandInputMode': 'auto',
     'defaultLeaseTtl': 60,
     'auditLogEnabled': True,
@@ -125,6 +126,8 @@ def validate_settings(raw: dict | None) -> dict:
             merged['inputStyle'] = style
         if isinstance(raw.get('hudEnabled'), bool):
             merged['hudEnabled'] = raw['hudEnabled']
+        if raw.get('screenGlow') in ('active', 'always', 'static', 'off'):
+            merged['screenGlow'] = raw['screenGlow']
         mode = raw.get('waylandInputMode')
         if mode in ('auto', 'portal', 'wlroots'):
             merged['waylandInputMode'] = mode

@@ -17,7 +17,7 @@ fi
 [[ ! -L "$destination" && -f "$destination/.computerctrl-install" ]] || { echo 'No tar installation found' >&2; exit 1; }
 [[ $(cat "$destination/.computerctrl-install") == 'ComputerCTRL tar 0.6.1' ]] || { echo 'Unrecognized tar installation' >&2; exit 1; }
 echo 'Stop and disable active ComputerCTRL user units before uninstalling.'
-for name in computerctrl computerctrl-mcp computerctrl-wayland computerctrl-tray computerctrl-app computerctrl-hud computerctrl-worker computerctrl-python; do
+for name in computerctrl computerctrl-mcp computerctrl-wayland computerctrl-tray computerctrl-app computerctrl-glow computerctrl-hud computerctrl-worker computerctrl-python; do
   if printf '#!/bin/sh\nexec '\''%s/AppDir/AppRun'\'' %s "$@"\n' "$destination" "$name" | cmp -s - "$bin/$name"; then
     rm -- "$bin/$name"
   else

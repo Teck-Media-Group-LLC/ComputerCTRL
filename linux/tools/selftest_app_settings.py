@@ -216,6 +216,40 @@ class SettingsAndPermissionsTest(TestCase):
         self.assertEqual(jpg_res['coordinateScale'], 2.0)
         self.assertEqual(jpg_path.read_bytes()[:2], b'\xff\xd8')
 
+    def test_screen_glow_spectrum_and_phase_resolution(self):
+        import screen_glow
+
+        loop = screen_glow.build_seamless_loop(screen_glow.SPECTRUM_STOPS)
+        self.assertEqual(len(loop), screen_glow.LOOP_STOPS)
+        c0 = screen_glow.sample_loop(loop, 0.0)
+        c1 = screen_glow.sample_loop(loop, 1.0)
+        for ch in range(3):
+            self.assertAlmostEqual(c0[ch], c1[ch], places=5)
+
+        active_status = {
+            'daemonAlive': True,
+            'inputAuthorised': True,
+            'killed': False,
+            'control': {'owner': {'session': 'agent-1', 'label': 'Agent'}},
+        }
+        idle_status = {
+            'daemonAlive': True,
+            'inputAuthorised': True,
+            'killed': False,
+            'control': {'owner': None},
+        }
+        self.assertEqual(screen_glow.resolve_phase(active_status, {'screenGlow': 'active'}), ('acting', False))
+        self.assertEqual(screen_glow.resolve_phase(idle_status, {'screenGlow': 'active'}), ('idle', False))
+        self.assertEqual(screen_glow.resolve_phase(idle_status, {'screenGlow': 'always'}), ('ready', False))
+        self.assertEqual(screen_glow.resolve_phase(active_status, {'screenGlow': 'static'}), ('acting', True))
+        self.assertEqual(screen_glow.resolve_phase(active_status, {'screenGlow': 'off'}), ('idle', True))
+        self.assertEqual(
+            screen_glow.resolve_phase(idle_status, {'screenGlow': 'active'}, pending_count=1),
+            ('approval', False),
+        )
+        killed_status = {**idle_status, 'killed': True}
+        self.assertEqual(screen_glow.resolve_phase(killed_status, {'screenGlow': 'active'}), ('stopped', True))
+
 
 if __name__ == '__main__':
     main()

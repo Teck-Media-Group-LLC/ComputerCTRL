@@ -1257,6 +1257,8 @@ def _dispatch(r, argv):
                 'killHotkey': getattr(r, 'hotkey_status', None),
                 'hud': {'enabled': getattr(r, 'hud_enabled', False),
                         'running': bool(getattr(r, 'hud_process', None) and r.hud_process.poll() is None)},
+                'glow': {'enabled': getattr(r, 'glow_enabled', False),
+                         'running': bool(getattr(r, 'glow_process', None) and r.glow_process.poll() is None)},
                 'accessibility': accessibility_status(),
                 'settings': settings_summary,
                 'inputAuthorised': bool(r.started and r.alive and r.devices & 1),
@@ -1450,6 +1452,40 @@ def daemon():
                 sys.stderr.write(f'hud: started pid={hud_proc.pid}\n')
         except Exception as e:
             sys.stderr.write(f'hud: start failed: {e}\n')
+
+    glow_proc = None
+    glow_env = os.environ.get('COMPUTERCTRL_GLOW')
+    if glow_env is not None and glow_env.strip() != '':
+        want_glow = glow_env.strip().lower() not in ('0', 'false', 'no', 'off')
+    else:
+        want_glow = saved_cfg.get('screenGlow', 'active') != 'off'
+    r.glow_enabled = want_glow
+    if want_glow and os.environ.get('DISPLAY'):
+        try:
+            import subprocess
+            glow_script = os.path.join(_here, 'screen_glow.py')
+            if os.path.isfile(glow_script):
+                glow_proc = subprocess.Popen(
+                    [sys.executable, '-u', glow_script],
+                    stdout=subprocess.DEVNULL,
+                    stderr=None,
+                    start_new_session=True,
+                    env=os.environ.copy(),
+                )
+                r.glow_process = glow_proc
+                sys.stderr.write(f'glow: started pid={glow_proc.pid}\n')
+        except Exception as e:
+            sys.stderr.write(f'glow: start failed: {e}\n')
+
+    def _stop_glow():
+        nonlocal glow_proc
+        if glow_proc is not None and glow_proc.poll() is None:
+            try:
+                glow_proc.terminate()
+            except Exception:
+                pass
+        glow_proc = None
+    atexit.register(_stop_glow)
 
     def _stop_hud():
         nonlocal hud_proc
